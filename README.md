@@ -10,7 +10,7 @@ Este repositório começa pelo **agente da quadra** (`edge/`), que roda num Rasp
 Câmera IP (RTSP, H.264) ──► ffmpeg -c copy ──► buffer em RAM (segmentos de 2 s, últimos 2 min)
                                                      │
 Botão no GPIO17 ─┐                                   ▼
-POST /trigger ───┴──► espera 5 s ──► junta os segmentos da janela ──► clipe .mp4 na fila
+Painel / trigger ┴──► espera 5 s ──► junta os segmentos da janela ──► clipe .mp4 na fila
                                                                           │
                                                            uploader (tenta de novo se a internet cair)
                                                                           ▼
@@ -49,31 +49,43 @@ Posição da câmera no tênis: centralizada atrás de uma linha de fundo, a 4�
    sudo ./deploy/install.sh
    ```
    O script instala `ffmpeg`, `gpiozero` e `requests`, cria o usuário `gravo`, monta o buffer em RAM (`/mnt/gravo-buffer`, 256 MB), copia o código para `/opt/gravo/edge` e ativa o serviço `gravo-edge`.
-4. Edite a configuração e reinicie:
-   ```bash
-   sudo nano /etc/gravo/config.toml     # rtsp_url, court_id
-   sudo systemctl restart gravo-edge
-   journalctl -u gravo-edge -f
-   ```
+4. Abra o **painel** no navegador do celular ou do computador, na mesma rede: `http://IP-DO-PI:8080` (o instalador mostra o endereço no final). Não é preciso editar arquivos.
+
+## Painel de configuração
+
+| Parte | O que dá para fazer |
+|---|---|
+| Câmera | Colar a URL RTSP, **testar a conexão** (mostra codec, resolução e fps e avisa se não for H.264 ou se tiver menos de 25 fps) e ver a **imagem atual** da câmera |
+| Lance | Segundos antes e depois do botão, intervalo mínimo entre apertos, e **gravar um lance de teste** |
+| Quadra e botão | Nome da quadra, ligar/desligar o botão físico, pino GPIO e estado do botão |
+| Envio dos clipes | Guardar no Pi (teste) ou enviar para a nuvem (URL da API e token), fila e erros |
+| Gravação contínua | Estado do ffmpeg, segundos no buffer, idade do último segmento, reconexões e último erro |
+| Acesso ao painel | Senha (usuário `admin`) e porta |
+| Últimos clipes | Assistir e baixar os clipes |
+| Registro | Últimas linhas de log |
+
+As mudanças valem na hora ao clicar em **Salvar**: trocar a câmera reinicia só a gravação, e trocar o pino do botão religa o botão. Só a porta do painel exige reiniciar o serviço. Os segredos (token e senha) nunca voltam para o navegador.
+
+> Defina uma senha logo no primeiro acesso. Sem senha, qualquer pessoa na mesma rede Wi‑Fi pode mudar a configuração.
 
 ## Testando
 
-- **Botão:** aperte e, uns 8 s depois, o clipe aparece em `/var/lib/gravo/done/`.
-- **Sem botão:** `curl -X POST http://IP-DO-PI:8080/trigger`
+- **Botão:** aperte e, uns 8 s depois, o clipe aparece em “Últimos clipes” no painel.
+- **Sem botão:** use “Gravar lance de teste” no painel, ou `curl -X POST http://IP-DO-PI:8080/trigger` (com `-u admin:SENHA` se houver senha).
 - **Saúde:** `curl http://IP-DO-PI:8080/health`
 - **Ver o buffer:** `ls -l /mnt/gravo-buffer`
 - **Copiar um clipe para o computador:** `scp pi@IP-DO-PI:/var/lib/gravo/done/*.mp4 .`
 
-Testes automáticos (precisam de `ffmpeg` e `pytest`; não precisam de câmera nem de Pi):
+Testes automáticos (precisam de `ffmpeg` e `pytest`; não precisam de câmera nem de Pi). Para abrir o painel no seu computador sem Pi: `cd edge && python3 -m gravo_edge --dev /tmp/gravo.toml` e acesse `http://localhost:8080`.
 
 ```bash
 cd edge
 python3 -m pytest -q
 ```
 
-## Configuração (`/etc/gravo/config.toml`)
+## Arquivo de configuração
 
-Veja `edge/config.example.toml`. Principais campos:
+O painel grava tudo em `/etc/gravo/config.toml` (modo 600, dono `gravo`). Só edite à mão se o painel não abrir; o modelo está em `edge/config.example.toml`. Principais campos:
 
 | Campo | Padrão | Para quê |
 |---|---|---|
@@ -83,6 +95,7 @@ Veja `edge/config.example.toml`. Principais campos:
 | `clip.pre_seconds` / `post_seconds` | 30 / 5 | Janela do lance (tênis) |
 | `clip.cooldown_seconds` | 10 | Ignora apertos repetidos |
 | `upload.mode` | `local` | `local` guarda no Pi; `api` envia para a nuvem |
+| `web.password` | vazio | Senha do painel (usuário `admin`) |
 
 ## Envio para a nuvem (modo `api`)
 
@@ -98,4 +111,4 @@ O arquivo só é apagado do Pi depois do passo 3. Se falhar, tenta de novo com e
 
 - Backend (Supabase + Cloudflare R2) com o contrato acima.
 - Página do atleta (PWA) aberta pelo QR code da quadra.
-- Sinal de vida do Pi para o painel da arena.
+- Sinal de vida do Pi para o painel da arena (na nuvem).

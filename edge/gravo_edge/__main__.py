@@ -1,4 +1,8 @@
-"""Agente da quadra: python -m gravo_edge /etc/gravo/config.toml"""
+"""Agente da quadra: python -m gravo_edge [/etc/gravo/config.toml]
+
+Abre o painel web (porta 8080 por padrão). Se o arquivo de configuração
+não existir, começa com os padrões e o cria no primeiro "Salvar" do painel.
+"""
 
 from __future__ import annotations
 
@@ -6,34 +10,39 @@ import argparse
 import logging
 import signal
 import threading
+from pathlib import Path
 
-from .clipper import Clipper
-from .config import load_config
-from .recorder import Recorder
-from .triggers import start_button, start_http
-from .uploader import Uploader
+from .agent import Agent
+from .config import ConfigError, load_config
+from .web import start_web
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Agente Gravô? da quadra")
-    parser.add_argument("config", help="caminho do config.toml")
+    parser.add_argument("config", nargs="?", default="/etc/gravo/config.toml",
+                        help="caminho do config.toml (padrão: /etc/gravo/config.toml)")
     parser.add_argument("-v", "--verbose", action="store_true")
+    parser.add_argument("--dev", action="store_true",
+                        help="modo PC: buffer e clipes em ./.gravo-dev em vez de /mnt e /var/lib")
     args = parser.parse_args()
 
     logging.basicConfig(
         level=logging.DEBUG if args.verbose else logging.INFO,
         format="%(asctime)s %(levelname)s %(threadName)s: %(message)s",
     )
-    cfg = load_config(args.config)
+    path = Path(args.config)
+    try:
+        cfg = load_config(path)
+    except ConfigError as e:
+        raise SystemExit(f"configuração inválida em {path}: {e}")
 
-    recorder = Recorder(cfg)
-    clipper = Clipper(cfg)
-    uploader = Uploader(cfg)
+    if args.dev:
+        cfg.buffer_dir = Path(".gravo-dev/buffer").resolve()
+        cfg.data_dir = Path(".gravo-dev/data").resolve()
 
-    recorder.start()
-    uploader.start()
-    button = start_button(cfg, clipper) if cfg.button.enabled else None
-    http = start_http(cfg, clipper) if cfg.http_trigger.enabled else None
+    agent = Agent(cfg, path)
+    agent.start()
+    web = start_web(agent)
 
     stop = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
@@ -41,12 +50,8 @@ def main() -> None:
     stop.wait()
 
     logging.info("encerrando")
-    if http:
-        http.shutdown()
-    if button:
-        button.close()
-    uploader.stop()
-    recorder.stop()
+    web.shutdown()
+    agent.stop()
 
 
 if __name__ == "__main__":

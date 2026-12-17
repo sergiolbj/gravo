@@ -10,29 +10,13 @@ import pytest
 
 from gravo_edge.clipper import Clipper
 from gravo_edge.config import CameraConfig, ClipConfig, Config, UploadConfig
-from gravo_edge import recorder as recorder_mod
 from gravo_edge.recorder import Recorder, list_segments
 from gravo_edge.uploader import Uploader
 
 pytestmark = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg ausente")
 
 
-def fake_camera_command(cfg):
-    """Substitui a câmera por um vídeo de teste gerado em tempo real (-re)."""
-    from gravo_edge.recorder import SEGMENT_PREFIX, SEGMENT_SUFFIX, SEGMENT_TIME_FORMAT
-
-    return [
-        "ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-re",
-        "-f", "lavfi", "-i", "testsrc=size=640x360:rate=25",
-        "-c:v", "libx264", "-preset", "ultrafast", "-g", "25", "-keyint_min", "25",
-        "-f", "segment", "-segment_time", str(cfg.camera.segment_seconds),
-        "-segment_format", "mpegts", "-strftime", "1",
-        str(cfg.buffer_dir / f"{SEGMENT_PREFIX}{SEGMENT_TIME_FORMAT}{SEGMENT_SUFFIX}"),
-    ]
-
-
-def test_button_press_produces_clip(tmp_path: Path, monkeypatch):
-    monkeypatch.setattr(recorder_mod, "build_ffmpeg_command", fake_camera_command)
+def test_button_press_produces_clip(tmp_path: Path, fake_camera):
     cfg = Config(
         court_id="teste",
         camera=CameraConfig(rtsp_url="fake", segment_seconds=1, buffer_seconds=60),

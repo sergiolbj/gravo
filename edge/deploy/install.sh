@@ -23,8 +23,11 @@ fi
 systemctl daemon-reload
 mount /mnt/gravo-buffer 2>/dev/null || true
 
+# Dados (fila de clipes) e configuração pertencem ao usuário gravo:
+# o painel web grava /etc/gravo/config.toml.
 mkdir -p /var/lib/gravo /etc/gravo
-chown -R gravo:gravo /var/lib/gravo
+chown -R gravo:gravo /var/lib/gravo /etc/gravo
+chmod 700 /etc/gravo
 
 # Código em /opt/gravo/edge
 mkdir -p /opt/gravo
@@ -33,15 +36,12 @@ if [[ "$EDGE_DIR" != "/opt/gravo/edge" ]]; then
   cp -r "$EDGE_DIR" /opt/gravo/edge
 fi
 
-if [[ ! -f /etc/gravo/config.toml ]]; then
-  cp /opt/gravo/edge/config.example.toml /etc/gravo/config.toml
-  echo ">> Edite /etc/gravo/config.toml (URL RTSP da câmera) e rode:"
-  echo "   sudo systemctl restart gravo-edge"
-fi
-chmod 640 /etc/gravo/config.toml
-chown root:gravo /etc/gravo/config.toml
-
 cp /opt/gravo/edge/deploy/gravo-edge.service /etc/systemd/system/
 systemctl daemon-reload
-systemctl enable --now gravo-edge
-echo "Pronto. Logs: journalctl -u gravo-edge -f"
+systemctl enable gravo-edge
+systemctl restart gravo-edge
+IP=$(hostname -I | awk '{print $1}')
+echo
+echo "Pronto. Abra o painel no navegador (celular ou computador na mesma rede):"
+echo "   http://${IP}:8080"
+echo "Configure a câmera por lá. Logs: journalctl -u gravo-edge -f"

@@ -49,6 +49,12 @@ class Clipper:
         self.cfg = cfg
         self._lock = threading.Lock()
         self._last_trigger = 0.0
+        self.events: list[dict] = []  # últimos gatilhos, para o painel
+
+    def _event(self, **kw) -> None:
+        kw.setdefault("at", datetime.now().astimezone().isoformat(timespec="seconds"))
+        self.events.insert(0, kw)
+        del self.events[20:]
 
     def trigger(self, source: str) -> bool:
         """Registra um lance. Retorna False se estiver no intervalo de espera."""
@@ -56,6 +62,7 @@ class Clipper:
         with self._lock:
             if now - self._last_trigger < self.cfg.clip.cooldown_seconds:
                 log.info("gatilho (%s) ignorado: intervalo de espera", source)
+                self._event(source=source, result="ignorado (intervalo de espera)")
                 return False
             self._last_trigger = now
         trigger_at = datetime.now()
@@ -80,6 +87,7 @@ class Clipper:
         )
         if not segs:
             log.error("nenhum segmento no buffer para o lance de %s", trigger_at)
+            self._event(source=source, result="falhou: buffer vazio (a câmera está gravando?)")
             return
 
         clip_id = uuid.uuid4().hex
@@ -93,6 +101,7 @@ class Clipper:
         except subprocess.CalledProcessError as e:
             log.error("ffmpeg falhou ao montar o clipe: %s", e)
             tmp_out.unlink(missing_ok=True)
+            self._event(source=source, result="falhou ao montar o clipe")
             return
 
         meta = {
@@ -107,6 +116,7 @@ class Clipper:
         # Renomeia por último: o uploader só pega arquivos .mp4 completos.
         tmp_out.rename(out)
         log.info("clipe %s pronto (%d segmentos)", clip_id, len(segs))
+        self._event(source=source, result="clipe pronto", clip_id=clip_id)
 
 
 def concat_segments(segments: list[Path], output: Path) -> None:

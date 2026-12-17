@@ -1,4 +1,5 @@
-# Configuração do agente Gravô? (uma quadra = um Raspberry Pi + uma câmera)
+# Exemplo de configuração. Normalmente você NÃO precisa deste arquivo:
+# o painel web cria /etc/gravo/config.toml no primeiro "Salvar".
 court_id = "tenis-quadra-1"
 
 buffer_dir = "/mnt/gravo-buffer"   # tmpfs (RAM), criado pelo install.sh
@@ -22,11 +23,11 @@ enabled = true
 gpio_pin = 17          # botão entre o GPIO17 (pino 11) e o GND (pino 9)
 bounce_seconds = 0.2
 
-[http_trigger]
-# POST http://IP-DO-PI:8080/trigger marca um lance (teste e gatilho pelo celular).
-enabled = true
+[web]
+# Painel de configuração: http://IP-DO-PI:8080 (usuário admin).
 host = "0.0.0.0"
 port = 8080
+password = ""
 
 [upload]
 # "local" guarda os clipes em data_dir/done. Troque para "api" quando o backend existir.
@@ -34,3 +35,4 @@ mode = "local"
 api_url = ""
 device_token = ""
 retry_max_seconds = 300
+keep_local_clips = 200

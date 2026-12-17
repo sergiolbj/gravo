@@ -28,6 +28,20 @@ class Uploader:
         self._stop = threading.Event()
         self._retry_at: dict[str, float] = {}
         self._backoff: dict[str, float] = {}
+        self.sent = 0
+        self.last_error = ""
+        self.last_sent_at = ""
+
+    def status(self) -> dict:
+        q = self.cfg.queue_dir
+        pending = len(list(q.glob("*.mp4"))) if q.exists() else 0
+        return {
+            "mode": self.cfg.upload.mode,
+            "pending": pending,
+            "sent": self.sent,
+            "last_error": self.last_error,
+            "last_sent_at": self.last_sent_at,
+        }
 
     def start(self) -> None:
         self.cfg.queue_dir.mkdir(parents=True, exist_ok=True)
@@ -39,6 +53,8 @@ class Uploader:
 
     def _loop(self) -> None:
         while not self._stop.wait(2):
+            self.cfg.queue_dir.mkdir(parents=True, exist_ok=True)
+            self.cfg.done_dir.mkdir(parents=True, exist_ok=True)
             for mp4 in sorted(self.cfg.queue_dir.glob("*.mp4")):
                 if self._stop.is_set():
                     return
@@ -58,11 +74,14 @@ class Uploader:
                 if meta_path.exists():
                     shutil.move(str(meta_path), self.cfg.done_dir / meta_path.name)
                 log.info("clipe %s salvo em %s", clip_id, self.cfg.done_dir)
+                self._mark_sent()
+                self._prune_local()
                 return
         except Exception as e:  # noqa: BLE001 - qualquer falha vira nova tentativa
             wait = min(self._backoff.get(clip_id, 5) * 2, self.cfg.upload.retry_max_seconds)
             self._backoff[clip_id] = wait
             self._retry_at[clip_id] = time.monotonic() + wait
+            self.last_error = f"{type(e).__name__}: {e}"
             log.warning("upload de %s falhou (%s); nova tentativa em %ss", clip_id, e, wait)
             return
 
@@ -70,7 +89,22 @@ class Uploader:
         meta_path.unlink(missing_ok=True)
         self._retry_at.pop(clip_id, None)
         self._backoff.pop(clip_id, None)
+        self._mark_sent()
+        self.last_error = ""
         log.info("clipe %s enviado", clip_id)
+
+    def _mark_sent(self) -> None:
+        from datetime import datetime
+
+        self.sent += 1
+        self.last_sent_at = datetime.now().astimezone().isoformat(timespec="seconds")
+
+    def _prune_local(self) -> None:
+        keep = self.cfg.upload.keep_local_clips
+        clips = sorted(self.cfg.done_dir.glob("*.mp4"), key=lambda p: p.stat().st_mtime)
+        for old in clips[: max(0, len(clips) - keep)]:
+            old.unlink(missing_ok=True)
+            old.with_suffix(".json").unlink(missing_ok=True)
 
     def _upload_api(self, mp4: Path, meta: dict) -> None:
         import requests

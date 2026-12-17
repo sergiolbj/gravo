@@ -7,10 +7,12 @@ o horário em que começou, o que permite achar o trecho de um lance depois.
 
 from __future__ import annotations
 
+import json
 import logging
 import subprocess
 import threading
 import time
+from collections import deque
 from datetime import datetime
 from pathlib import Path
 
@@ -66,44 +68,182 @@ def list_segments(buffer_dir: Path) -> list[tuple[datetime, Path]]:
     return segs
 
 
+def probe_camera(url: str, timeout: float = 12) -> dict:
+    """Testa a conexão com a câmera e devolve codec, resolução e fps."""
+    cmd = ["ffprobe", "-v", "error"]
+    if url.startswith("rtsp://"):
+        cmd += ["-rtsp_transport", "tcp"]
+    cmd += [
+        "-select_streams", "v:0",
+        "-show_entries", "stream=codec_name,width,height,avg_frame_rate",
+        "-of", "json", url,
+    ]
+    try:
+        out = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "error": "a câmera não respondeu (tempo esgotado)"}
+    except FileNotFoundError:
+        return {"ok": False, "error": "ffprobe não instalado"}
+    if out.returncode != 0:
+        err = (out.stderr.strip().splitlines() or ["falha desconhecida"])[-1]
+        return {"ok": False, "error": err}
+    streams = json.loads(out.stdout or "{}").get("streams", [])
+    if not streams:
+        return {"ok": False, "error": "nenhum vídeo encontrado nesse endereço"}
+    s = streams[0]
+    fps = s.get("avg_frame_rate", "0/1")
+    try:
+        num, den = fps.split("/")
+        fps_val = round(int(num) / int(den), 1) if int(den) else 0
+    except ValueError:
+        fps_val = 0
+    codec = s.get("codec_name", "?")
+    warnings = []
+    if codec != "h264":
+        warnings.append(f"o vídeo está em {codec}; configure a câmera em H.264 para tocar em todos os navegadores")
+    if fps_val and fps_val < 25:
+        warnings.append("menos de 25 fps: no tênis a bola pode sair cortada")
+    return {
+        "ok": True,
+        "codec": codec,
+        "width": s.get("width"),
+        "height": s.get("height"),
+        "fps": fps_val,
+        "warnings": warnings,
+    }
+
+
+def snapshot_jpeg(cfg: Config, width: int = 640) -> bytes | None:
+    """Uma imagem do segmento fechado mais recente (prévia no painel)."""
+    segs = list_segments(cfg.buffer_dir)
+    if len(segs) < 2:
+        return None
+    seg = segs[-2][1]
+    try:
+        out = subprocess.run(
+            [
+                "ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin",
+                "-i", str(seg), "-frames:v", "1", "-vf", f"scale={width}:-2",
+                "-f", "image2pipe", "-vcodec", "mjpeg", "-",
+            ],
+            capture_output=True,
+            timeout=15,
+        )
+    except subprocess.TimeoutExpired:
+        return None
+    return out.stdout if out.returncode == 0 and out.stdout else None
+
+
 class Recorder:
     """Mantém o ffmpeg rodando e apaga segmentos mais velhos que o buffer."""
 
     def __init__(self, cfg: Config):
         self.cfg = cfg
         self._stop = threading.Event()
+        self._wake = threading.Event()
         self._proc: subprocess.Popen | None = None
+        self._restart_requested = False
+        self.state = "parado"
+        self.last_error = ""
+        self.restarts = 0
+        self.started_at: float | None = None
 
     def start(self) -> None:
-        self.cfg.buffer_dir.mkdir(parents=True, exist_ok=True)
         threading.Thread(target=self._supervise, name="recorder", daemon=True).start()
         threading.Thread(target=self._janitor, name="janitor", daemon=True).start()
 
     def stop(self) -> None:
         self._stop.set()
-        if self._proc and self._proc.poll() is None:
-            self._proc.terminate()
+        self._wake.set()
+        self._kill()
+
+    def restart(self) -> None:
+        """Reinicia o ffmpeg com a configuração atual (ex.: nova URL)."""
+        self._restart_requested = True
+        self._wake.set()
+        self._kill()
+
+    def _kill(self) -> None:
+        proc = self._proc
+        if proc and proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+
+    def status(self) -> dict:
+        segs = list_segments(self.cfg.buffer_dir) if self.cfg.buffer_dir.exists() else []
+        buffered = 0
+        last_age = None
+        if segs:
+            buffered = (segs[-1][0] - segs[0][0]).total_seconds()
+            last_age = round(time.time() - segs[-1][1].stat().st_mtime, 1)
+        healthy = self.state == "gravando" and last_age is not None and last_age < 3 * self.cfg.camera.segment_seconds + 5
+        return {
+            "state": self.state,
+            "healthy": healthy,
+            "last_error": self.last_error,
+            "restarts": self.restarts,
+            "segments": len(segs),
+            "buffered_seconds": int(buffered),
+            "last_segment_age_seconds": last_age,
+            "uptime_seconds": int(time.monotonic() - self.started_at) if self.started_at else 0,
+        }
 
     def _supervise(self) -> None:
         backoff = 1
         while not self._stop.is_set():
+            if not self.cfg.camera.rtsp_url:
+                self.state = "aguardando configuração da câmera"
+                self._wake.wait(5)
+                self._wake.clear()
+                continue
+            try:
+                self.cfg.buffer_dir.mkdir(parents=True, exist_ok=True)
+            except OSError as e:
+                self.state = "erro"
+                self.last_error = f"não consegui criar o buffer: {e}"
+                self._stop.wait(10)
+                continue
+
             cmd = build_ffmpeg_command(self.cfg)
-            log.info("iniciando ffmpeg")
-            started = time.monotonic()
-            self._proc = subprocess.Popen(cmd)
+            log.info("iniciando gravação da câmera")
+            self.state = "gravando"
+            self.started_at = time.monotonic()
+            self._restart_requested = False
+            self._proc = subprocess.Popen(
+                cmd, stderr=subprocess.PIPE, text=True, errors="replace"
+            )
+            tail: deque[str] = deque(maxlen=5)
+            for line in self._proc.stderr:  # lê aos poucos para não acumular na RAM
+                line = line.strip()
+                if line:
+                    tail.append(line)
+                    log.debug("ffmpeg: %s", line)
             code = self._proc.wait()
             if self._stop.is_set():
+                self.state = "parado"
                 return
-            # Se rodou bem por um tempo, zera o backoff.
-            if time.monotonic() - started > 60:
+            if self._restart_requested:
+                log.info("gravação reiniciada com a nova configuração")
                 backoff = 1
-            log.warning("ffmpeg saiu com código %s; reiniciando em %ss", code, backoff)
-            self._stop.wait(backoff)
+                continue
+            self.restarts += 1
+            self.last_error = tail[-1] if tail else f"ffmpeg saiu com código {code}"
+            self.state = "reconectando"
+            if time.monotonic() - self.started_at > 60:
+                backoff = 1
+            log.warning("gravação parou (%s); tentando de novo em %ss", self.last_error, backoff)
+            self._wake.wait(backoff)
+            self._wake.clear()
             backoff = min(backoff * 2, 30)
 
     def _janitor(self) -> None:
-        keep = self.cfg.camera.buffer_seconds
         while not self._stop.wait(5):
+            if not self.cfg.buffer_dir.exists():
+                continue
+            keep = self.cfg.camera.buffer_seconds
             segs = list_segments(self.cfg.buffer_dir)
             if not segs:
                 continue

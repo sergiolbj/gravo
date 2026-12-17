@@ -6,7 +6,8 @@ Wants=network-online.target
 [Service]
 Type=simple
 User=gravo
-Group=gpio
+Group=gravo
+SupplementaryGroups=gpio video
 WorkingDirectory=/opt/gravo/edge
 ExecStart=/usr/bin/python3 -m gravo_edge /etc/gravo/config.toml
 Restart=always
