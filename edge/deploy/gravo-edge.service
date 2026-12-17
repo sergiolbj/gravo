@@ -1,0 +1,17 @@
+[Unit]
+Description=Gravô? agente da quadra
+After=network-online.target mnt-gravo\x2dbuffer.mount
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=gravo
+Group=gravo
+SupplementaryGroups=gpio video
+WorkingDirectory=/opt/gravo/edge
+ExecStart=/usr/bin/python3 -m gravo_edge /etc/gravo/config.toml
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

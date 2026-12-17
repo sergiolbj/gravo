@@ -1,0 +1,406 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gravô? · Painel da quadra</title>
+<style>
+  :root {
+    --bg: #f4f6f3; --card: #fff; --ink: #1b2420; --muted: #66706b; --line: #dfe4e0;
+    --brand: #1f7a4d; --brand-ink: #fff; --ok: #1f7a4d; --warn: #b26b00; --bad: #b3261e;
+    --radius: 12px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #111513; --card: #1a201d; --ink: #e8ece9; --muted: #9aa39e; --line: #2c3430; --brand: #3fae75; --brand-ink: #0c130f; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--ink); }
+  header { position: sticky; top: 0; z-index: 5; background: var(--card); border-bottom: 1px solid var(--line); padding: 12px 16px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  header h1 { font-size: 18px; margin: 0; }
+  header .court { color: var(--muted); }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-left: auto; }
+  .chip { font-size: 12px; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--line); white-space: nowrap; }
+  .chip.ok { color: var(--ok); border-color: currentColor; }
+  .chip.warn { color: var(--warn); border-color: currentColor; }
+  .chip.bad { color: var(--bad); border-color: currentColor; }
+  main { max-width: 1080px; margin: 0 auto; padding: 16px; display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; }
+  section.wide { grid-column: 1 / -1; }
+  h2 { font-size: 15px; margin: 0 0 12px; }
+  label { display: block; font-size: 13px; color: var(--muted); margin: 10px 0 4px; }
+  input, select { width: 100%; padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--ink); font: inherit; }
+  input[type=checkbox] { width: auto; margin-right: 6px; }
+  .row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .row2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+  .hint { font-size: 12px; color: var(--muted); margin-top: 4px; }
+  button { font: inherit; padding: 9px 14px; border-radius: 8px; border: 1px solid var(--line); background: transparent; color: var(--ink); cursor: pointer; }
+  button.primary { background: var(--brand); color: var(--brand-ink); border-color: var(--brand); font-weight: 600; }
+  button:disabled { opacity: .5; cursor: default; }
+  .actions { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; align-items: center; }
+  .preview { width: 100%; aspect-ratio: 16/9; background: #000; border-radius: 8px; display: grid; place-items: center; color: #aaa; overflow: hidden; }
+  .preview img { width: 100%; height: 100%; object-fit: contain; }
+  .result { font-size: 13px; margin-top: 8px; }
+  .result.ok { color: var(--ok); } .result.bad { color: var(--bad); } .result.warn { color: var(--warn); }
+  dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; font-size: 14px; }
+  dt { color: var(--muted); }
+  dd { margin: 0; }
+  .clips { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
+  .clip { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .clip video { width: 100%; display: block; background: #000; aspect-ratio: 16/9; }
+  .clip .meta { padding: 8px 10px; font-size: 13px; display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+  .clip a { color: var(--brand); }
+  pre.logs { max-height: 300px; overflow: auto; font-size: 12px; background: var(--bg); padding: 10px; border-radius: 8px; margin: 0; white-space: pre-wrap; }
+  .savebar { position: sticky; bottom: 0; background: var(--card); border-top: 1px solid var(--line); padding: 10px 16px; display: flex; gap: 12px; align-items: center; justify-content: flex-end; }
+  .savebar .msg { margin-right: auto; font-size: 14px; }
+  .banner { grid-column: 1 / -1; padding: 10px 14px; border-radius: 8px; border: 1px solid var(--warn); color: var(--warn); font-size: 14px; }
+  .events { font-size: 13px; margin: 8px 0 0; padding-left: 18px; }
+  .days { display: grid; grid-template-columns: 34px auto minmax(0, 1fr) minmax(0, 1fr); gap: 6px 8px; align-items: center; margin-top: 8px; }
+  .days .d { font-weight: 600; font-size: 14px; }
+  .days input[type=time] { padding: 6px 4px; min-width: 0; font-size: 14px; }
+  .days label { margin: 0; display: flex; align-items: center; color: var(--ink); font-size: 13px; }
+  .days input:disabled { opacity: .4; }
+  details summary { cursor: pointer; color: var(--muted); font-size: 13px; margin-top: 10px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Gravô?</h1>
+  <span class="court" id="hdr-court"></span>
+  <div class="chips" id="chips"></div>
+</header>
+
+<main>
+  <div class="banner" id="pw-banner" hidden>O painel está sem senha: qualquer pessoa na mesma rede pode mudar a configuração. Defina uma senha em “Acesso ao painel”.</div>
+
+  <section>
+    <h2>Câmera</h2>
+    <div class="preview" id="preview"><span>Sem imagem ainda</span></div>
+    <div class="actions">
+      <button type="button" id="btn-snap">Atualizar imagem</button>
+      <label style="margin:0;display:flex;align-items:center"><input type="checkbox" id="auto-snap">Atualizar sozinho</label>
+    </div>
+    <label for="rtsp_url">Endereço RTSP da câmera</label>
+    <input id="rtsp_url" data-k="camera.rtsp_url" placeholder="rtsp://usuario:senha@192.168.1.50:554/stream1" autocomplete="off">
+    <div class="hint">Configure a câmera em H.264, 1080p, 25–30 fps, cerca de 4 Mbps.</div>
+    <div class="actions"><button type="button" id="btn-test">Testar conexão</button></div>
+    <div class="result" id="test-result"></div>
+  </section>
+
+  <section>
+    <h2>Lance</h2>
+    <div class="row">
+      <div><label for="pre">Segundos antes</label><input id="pre" type="number" min="1" max="120" data-k="clip.pre_seconds"></div>
+      <div><label for="post">Segundos depois</label><input id="post" type="number" min="0" max="60" data-k="clip.post_seconds"></div>
+      <div><label for="cool">Intervalo mínimo</label><input id="cool" type="number" min="0" max="120" data-k="clip.cooldown_seconds"></div>
+    </div>
+    <div class="hint">Tênis: 30 s antes e 5 s depois. O intervalo mínimo ignora apertos repetidos no botão.</div>
+    <div class="actions">
+      <button type="button" class="primary" id="btn-trigger">Gravar lance de teste</button>
+      <span class="result" id="trigger-result"></span>
+    </div>
+    <ul class="events" id="events"></ul>
+  </section>
+
+  <section>
+    <h2>Horário de funcionamento</h2>
+    <label style="color:var(--ink)"><input type="checkbox" data-k="schedule.enabled" id="sched-enabled">Gravar só no horário de funcionamento</label>
+    <div class="hint">Marque os dias em que a quadra abre e defina início e fim.</div>
+    <div class="days" id="days"></div>
+    <div class="hint">Se o fim for antes do início, a gravação passa da meia-noite (ex.: 18:00 às 02:00). Fora do horário a câmera para, o buffer é apagado e o botão não grava.</div>
+    <div class="actions"><button type="button" id="btn-copy-mon">Copiar segunda para todos</button></div>
+    <label for="tz">Fuso horário</label>
+    <input id="tz" data-k="schedule.timezone" placeholder="America/Sao_Paulo">
+    <dl style="margin-top:12px"><dt>Agora</dt><dd id="st-sched">–</dd></dl>
+    <div class="actions">
+      <button type="button" data-force="60">Gravar agora por 1 h</button>
+      <button type="button" data-force="180">Por 3 h</button>
+      <button type="button" data-force="0" id="btn-force-cancel" hidden>Cancelar gravação forçada</button>
+    </div>
+  </section>
+
+  <section>
+    <h2>Quadra e botão</h2>
+    <label for="court_id">Identificação da quadra</label>
+    <input id="court_id" data-k="court_id" placeholder="tenis-quadra-1">
+    <label><input type="checkbox" data-k="button.enabled">Botão físico ligado</label>
+    <div class="row2">
+      <div><label for="gpio">Pino GPIO</label><input id="gpio" type="number" min="0" max="27" data-k="button.gpio_pin"></div>
+      <div><label for="bounce">Anti-repique (s)</label><input id="bounce" type="number" step="0.05" min="0" max="2" data-k="button.bounce_seconds"></div>
+    </div>
+    <div class="hint">Ligue o botão entre o GPIO17 (pino 11) e o GND (pino 9). Não precisa de resistor.</div>
+    <dl style="margin-top:12px"><dt>Botão</dt><dd id="st-button">–</dd></dl>
+  </section>
+
+  <section>
+    <h2>Envio dos clipes</h2>
+    <label for="mode">Para onde vão os clipes</label>
+    <select id="mode" data-k="upload.mode">
+      <option value="local">Ficam no Pi (teste)</option>
+      <option value="api">Enviar para a nuvem (API)</option>
+    </select>
+    <div id="api-fields">
+      <label for="api_url">URL da API</label>
+      <input id="api_url" data-k="upload.api_url" placeholder="https://...">
+      <label for="token">Token do dispositivo</label>
+      <input id="token" type="password" data-k="upload.device_token" autocomplete="new-password">
+      <div class="hint" id="token-hint"></div>
+    </div>
+    <label for="keep">Clipes guardados no Pi (modo teste)</label>
+    <input id="keep" type="number" min="1" max="5000" data-k="upload.keep_local_clips">
+    <dl style="margin-top:12px">
+      <dt>Na fila</dt><dd id="st-pending">–</dd>
+      <dt>Enviados</dt><dd id="st-sent">–</dd>
+      <dt>Último erro</dt><dd id="st-up-err">–</dd>
+    </dl>
+  </section>
+
+  <section>
+    <h2>Gravação contínua</h2>
+    <dl>
+      <dt>Estado</dt><dd id="st-rec">–</dd>
+      <dt>Buffer</dt><dd id="st-buf">–</dd>
+      <dt>Último segmento</dt><dd id="st-age">–</dd>
+      <dt>Reconexões</dt><dd id="st-restarts">–</dd>
+      <dt>Último erro</dt><dd id="st-rec-err">–</dd>
+    </dl>
+    <details>
+      <summary>Avançado</summary>
+      <div class="row2">
+        <div><label for="buf">Buffer na RAM (s)</label><input id="buf" type="number" min="20" max="600" data-k="camera.buffer_seconds"></div>
+        <div><label for="seg">Tamanho do segmento (s)</label><input id="seg" type="number" min="1" max="10" data-k="camera.segment_seconds"></div>
+      </div>
+      <label><input type="checkbox" data-k="camera.keep_audio">Gravar áudio (recodifica o som em AAC)</label>
+    </details>
+  </section>
+
+  <section>
+    <h2>Acesso ao painel</h2>
+    <label for="pw">Senha do painel (usuário: admin)</label>
+    <input id="pw" type="password" data-k="web.password" autocomplete="new-password">
+    <div class="hint" id="pw-hint"></div>
+    <label><input type="checkbox" id="pw-clear">Remover a senha</label>
+    <label for="port">Porta</label>
+    <input id="port" type="number" min="1" max="65535" data-k="web.port">
+    <div class="hint">Trocar a porta só vale depois de reiniciar o serviço. Endereço atual: <span id="st-addr">–</span></div>
+  </section>
+
+  <section class="wide">
+    <h2>Últimos clipes</h2>
+    <div class="clips" id="clips"><span class="hint">Nenhum clipe ainda.</span></div>
+  </section>
+
+  <section class="wide">
+    <h2>Registro</h2>
+    <pre class="logs" id="logs"></pre>
+  </section>
+</main>
+
+<div class="savebar">
+  <span class="msg" id="save-msg"></span>
+  <button type="button" id="btn-reset">Descartar</button>
+  <button type="button" class="primary" id="btn-save" disabled>Salvar configuração</button>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const DAYS = [["mon","Seg"],["tue","Ter"],["wed","Qua"],["thu","Qui"],["fri","Sex"],["sat","Sáb"],["sun","Dom"]];
+$("days").innerHTML = DAYS.map(([k, n]) => `
+  <span class="d">${n}</span>
+  <label title="Aberto neste dia"><input type="checkbox" id="open-${k}" aria-label="${n} aberto"></label>
+  <input type="time" id="start-${k}" aria-label="${n} início">
+  <input type="time" id="end-${k}" aria-label="${n} fim">`).join("");
+function dayRowState(k) {
+  const open = $("open-" + k).checked, on = $("sched-enabled").checked;
+  $("start-" + k).disabled = $("end-" + k).disabled = !open || !on;
+  $("open-" + k).disabled = !on;
+}
+function fillDays() {
+  DAYS.forEach(([k]) => {
+    const v = config.schedule[k] || "";
+    const [a, b] = v.includes("-") ? v.split("-").map((x) => x.trim().padStart(5, "0")) : ["", ""];
+    $("open-" + k).checked = !!v; $("start-" + k).value = a || "06:00"; $("end-" + k).value = (b === "24:00" ? "23:59" : b) || "23:00";
+    dayRowState(k);
+  });
+}
+function readDays(out) {
+  out.schedule = out.schedule || {};
+  DAYS.forEach(([k]) => {
+    out.schedule[k] = $("open-" + k).checked && $("start-" + k).value && $("end-" + k).value
+      ? `${$("start-" + k).value}-${$("end-" + k).value}` : "";
+  });
+}
+let config = null, dirty = false, snapTimer = null;
+
+async function api(path, opts = {}) {
+  const r = await fetch(path, { headers: { "Content-Type": "application/json" }, ...opts });
+  const ct = r.headers.get("content-type") || "";
+  const body = ct.includes("json") ? await r.json() : null;
+  if (!r.ok && r.status !== 429 && r.status !== 409) throw new Error((body && body.error) || `erro ${r.status}`);
+  return { status: r.status, body };
+}
+
+function getPath(obj, k) { return k.split(".").reduce((o, p) => (o || {})[p], obj); }
+function setPath(obj, k, v) {
+  const parts = k.split("."); const last = parts.pop();
+  const tgt = parts.reduce((o, p) => (o[p] = o[p] || {}), obj); tgt[last] = v;
+}
+
+function fillForm() {
+  document.querySelectorAll("[data-k]").forEach((el) => {
+    const v = getPath(config, el.dataset.k);
+    if (el.type === "checkbox") el.checked = !!v; else el.value = v ?? "";
+  });
+  $("token-hint").textContent = config.upload.has_device_token ? "Token salvo. Deixe em branco para manter." : "Nenhum token salvo.";
+  $("pw-hint").textContent = config.web.has_password ? "Senha definida. Deixe em branco para manter." : "Sem senha.";
+  $("pw-clear").checked = false;
+  $("hdr-court").textContent = config.court_id;
+  fillDays(); toggleApi(); setDirty(false);
+}
+
+function readForm() {
+  const out = {};
+  document.querySelectorAll("[data-k]").forEach((el) => {
+    let v = el.type === "checkbox" ? el.checked : el.value;
+    if (el.type === "number") v = el.value === "" ? null : Number(el.value);
+    setPath(out, el.dataset.k, v);
+  });
+  if ($("pw-clear").checked) setPath(out, "web.clear_password", true);
+  readDays(out);
+  return out;
+}
+
+function setDirty(v) { dirty = v; $("btn-save").disabled = !v; if (v) $("save-msg").textContent = "Alterações não salvas"; }
+function toggleApi() { $("api-fields").hidden = $("mode").value !== "api"; }
+
+document.querySelectorAll("[data-k], #pw-clear, #days input").forEach((el) => el.addEventListener("input", () => {
+  setDirty(true); toggleApi(); DAYS.forEach(([k]) => dayRowState(k));
+}));
+$("btn-copy-mon").onclick = () => {
+  DAYS.slice(1).forEach(([k]) => {
+    $("open-" + k).checked = $("open-mon").checked; $("start-" + k).value = $("start-mon").value; $("end-" + k).value = $("end-mon").value; dayRowState(k);
+  });
+  setDirty(true);
+};
+document.querySelectorAll("[data-force]").forEach((b) => b.onclick = async () => {
+  try { await api("/api/schedule/force", { method: "POST", body: JSON.stringify({ minutes: Number(b.dataset.force) }) }); refresh(); }
+  catch (e) { alertMsg(e.message); }
+});
+function alertMsg(m) { $("save-msg").textContent = m; }
+$("btn-reset").onclick = () => { fillForm(); $("save-msg").textContent = ""; };
+
+$("btn-save").onclick = async () => {
+  $("btn-save").disabled = true; $("save-msg").textContent = "Salvando…";
+  try {
+    const { body } = await api("/api/config", { method: "POST", body: JSON.stringify(readForm()) });
+    config = body.config; fillForm();
+    let msg = "Configuração salva.";
+    if (body.camera_restarted) msg += " A gravação foi reiniciada com a nova câmera.";
+    if (body.needs_service_restart) msg += " Reinicie o serviço para usar a nova porta.";
+    $("save-msg").textContent = msg;
+  } catch (e) { $("save-msg").textContent = "Não salvou: " + e.message; setDirty(true); }
+};
+
+$("btn-test").onclick = async () => {
+  const el = $("test-result"); el.className = "result"; el.textContent = "Testando… (até 12 s)";
+  $("btn-test").disabled = true;
+  try {
+    const { body } = await api("/api/camera/test", { method: "POST", body: JSON.stringify({ rtsp_url: $("rtsp_url").value.trim() }) });
+    if (body.ok) {
+      el.className = body.warnings.length ? "result warn" : "result ok";
+      el.textContent = `Conectou: ${body.codec.toUpperCase()} ${body.width}×${body.height}, ${body.fps} fps. ` + body.warnings.join(" ");
+    } else { el.className = "result bad"; el.textContent = "Falhou: " + body.error; }
+  } catch (e) { el.className = "result bad"; el.textContent = "Falhou: " + e.message; }
+  $("btn-test").disabled = false;
+};
+
+async function snap() {
+  try {
+    const r = await fetch("/api/snapshot.jpg?t=" + Date.now());
+    if (!r.ok) throw new Error();
+    const url = URL.createObjectURL(await r.blob());
+    $("preview").innerHTML = ""; const img = new Image(); img.src = url; img.alt = "Imagem atual da câmera";
+    img.onload = () => URL.revokeObjectURL(url); $("preview").appendChild(img);
+  } catch { $("preview").innerHTML = "<span>Sem imagem: a câmera está gravando?</span>"; }
+}
+$("btn-snap").onclick = snap;
+$("auto-snap").onchange = (e) => { clearInterval(snapTimer); if (e.target.checked) { snap(); snapTimer = setInterval(snap, 5000); } };
+
+$("btn-trigger").onclick = async () => {
+  const el = $("trigger-result");
+  try {
+    const { status, body } = await api("/api/trigger", { method: "POST" });
+    if (status === 429) { el.className = "result warn"; el.textContent = "Aguarde o intervalo mínimo."; return; }
+    if (status === 409) { el.className = "result warn"; el.textContent = "Fora do horário de funcionamento. Use “Gravar agora” para forçar."; return; }
+    el.className = "result ok"; el.textContent = `Lance marcado. O clipe fica pronto em ~${body.ready_in_seconds} s.`;
+    setTimeout(refresh, (body.ready_in_seconds + 2) * 1000);
+  } catch (e) { el.className = "result bad"; el.textContent = e.message; }
+};
+
+function chip(text, cls) { return `<span class="chip ${cls}">${text}</span>`; }
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const hhmm = (iso) => iso ? new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "–";
+
+let lastClipIds = "";
+async function refresh() {
+  try {
+    const { body: s } = await api("/api/status");
+    const r = s.recorder, u = s.uploader, sc = s.schedule;
+    const fhm = (iso) => iso ? new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : "";
+    let schedChip = "";
+    if (sc.reason === "forçado") schedChip = chip(`Gravação forçada até ${fhm(sc.forced_until)}`, "warn");
+    else if (!sc.active) schedChip = chip(`Fora do horário${sc.next_change_text ? " · abre " + sc.next_change_text : ""}`, "warn");
+    else if (sc.enabled && sc.next_change_text) schedChip = chip(`Fecha ${sc.next_change_text}`, "ok");
+    const recCls = r.healthy ? "ok" : (r.state.startsWith("aguardando") || r.state === "fora do horário" ? "warn" : "bad");
+    $("chips").innerHTML =
+      chip(r.healthy ? "Gravando" : r.state, recCls) + schedChip +
+      chip("Botão: " + s.button, s.button.startsWith("ativo") ? "ok" : "warn") +
+      chip(u.mode === "api" ? `Nuvem · ${u.pending} na fila` : "Clipes no Pi", u.last_error ? "bad" : "ok");
+    $("st-rec").textContent = r.state;
+    $("st-sched").textContent = sc.error ? "erro: " + sc.error
+      : !sc.enabled ? "grava 24 h (horário desligado)"
+      : sc.reason === "forçado" ? `fechado, gravação forçada até ${fhm(sc.forced_until)}`
+      : sc.active ? `aberto${sc.next_change_text ? ", fecha " + sc.next_change_text : ""}`
+      : `fechado${sc.next_change_text ? ", abre " + sc.next_change_text : ""}`;
+    $("btn-force-cancel").hidden = !sc.forced_until;
+    $("st-buf").textContent = `${r.buffered_seconds} s em ${r.segments} segmentos`;
+    $("st-age").textContent = r.last_segment_age_seconds == null ? "–" : `${r.last_segment_age_seconds} s atrás`;
+    $("st-restarts").textContent = r.restarts;
+    $("st-rec-err").textContent = r.last_error || "nenhum";
+    $("st-button").textContent = s.button;
+    $("st-pending").textContent = u.pending;
+    $("st-sent").textContent = u.sent + (u.last_sent_at ? ` (último ${hhmm(u.last_sent_at)})` : "");
+    $("st-up-err").textContent = u.last_error || "nenhum";
+    $("st-addr").textContent = s.address;
+    $("pw-banner").hidden = s.password_set;
+    $("events").innerHTML = s.events.map((e) => `<li>${hhmm(e.at)} · ${esc(e.source)} · ${esc(e.result)}</li>`).join("");
+  } catch (e) { $("chips").innerHTML = chip("Sem conexão com o Pi", "bad"); }
+
+  try {
+    const { body: clips } = await api("/api/clips");
+    const ids = clips.map((c) => c.id + c.state).join();
+    if (ids !== lastClipIds) {
+      lastClipIds = ids;
+      $("clips").innerHTML = clips.length ? clips.map((c) => `
+        <div class="clip">
+          ${c.url ? `<video src="${c.url}" controls preload="metadata" playsinline></video>` : `<div class="preview"><span>${esc(c.state)}</span></div>`}
+          <div class="meta"><span>${hhmm(c.triggered_at)} · ${esc(c.source)} · ${c.size_mb} MB</span>
+          ${c.url ? `<a href="${c.url}?download=1">Baixar</a>` : ""}</div>
+        </div>`).join("") : '<span class="hint">Nenhum clipe ainda.</span>';
+    }
+  } catch {}
+
+  try {
+    const { body: lines } = await api("/api/logs");
+    const el = $("logs"); const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 10;
+    el.textContent = lines.join("\n"); if (atBottom) el.scrollTop = el.scrollHeight;
+  } catch {}
+}
+
+(async () => {
+  try { config = (await api("/api/config")).body; fillForm(); } catch (e) { $("save-msg").textContent = e.message; }
+  refresh(); snap(); setInterval(refresh, 3000);
+})();
+window.addEventListener("beforeunload", (e) => { if (dirty) e.preventDefault(); });
+</script>
+</body>
+</html>
