@@ -7,6 +7,7 @@ Rotas:
   GET  /api/config           configuração (segredos mascarados)
   POST /api/config           salva e aplica a configuração
   POST /api/camera/test      testa uma URL RTSP com ffprobe
+  POST /api/schedule/force   grava fora do horário por N minutos (0 cancela)
   GET  /api/snapshot.jpg     imagem atual da câmera (do buffer)
   POST /api/trigger          marca um lance (o mesmo que apertar o botão)
   POST /trigger              idem (compatível com a primeira versão)
@@ -31,7 +32,8 @@ from pathlib import Path
 
 from . import recorder as rec
 from .agent import Agent
-from .config import ConfigError, from_dict
+from .config import _SECTIONS, ConfigError, from_dict
+from .schedule import describe
 
 log = logging.getLogger(__name__)
 
@@ -66,7 +68,7 @@ def merge_config(agent: Agent, incoming: dict) -> dict:
     merged = json.loads(json.dumps(current))
     if "court_id" in incoming:
         merged["court_id"] = incoming["court_id"]
-    for section in ("camera", "clip", "button", "web", "upload"):
+    for section in _SECTIONS:
         for key, value in (incoming.get(section) or {}).items():
             if key.startswith("has_") or key not in merged[section]:
                 continue
@@ -103,6 +105,24 @@ def list_clips(agent: Agent, limit: int = 50) -> list[dict]:
             })
     out.sort(key=lambda c: c["triggered_at"], reverse=True)
     return out[:limit]
+
+
+def schedule_status(agent: Agent) -> dict:
+    now = datetime.now().astimezone()
+    try:
+        st = agent.scheduler.state()
+    except ValueError as e:
+        return {"enabled": agent.cfg.schedule.enabled, "active": True, "reason": "erro", "error": str(e)}
+    forced = agent.scheduler.force_until
+    return {
+        "enabled": agent.cfg.schedule.enabled,
+        "active": st.active,
+        "reason": st.reason,
+        "next_change": st.next_change.isoformat(timespec="minutes") if st.next_change else None,
+        "next_change_text": describe(st.next_change, now),
+        "forced_until": forced.isoformat(timespec="minutes") if forced else None,
+        "local_time": now.astimezone(agent.scheduler_zone()).strftime("%H:%M") if agent.cfg.schedule.enabled else now.strftime("%H:%M"),
+    }
 
 
 def make_handler(agent: Agent):
@@ -175,6 +195,7 @@ def make_handler(agent: Agent):
                     "now": datetime.now().astimezone().isoformat(timespec="seconds"),
                     "recorder": agent.recorder.status(),
                     "button": agent.button.state,
+                    "schedule": schedule_status(agent),
                     "uploader": agent.uploader.status(),
                     "events": agent.clipper.events[:10],
                     "password_set": bool(agent.cfg.web.password),
@@ -250,9 +271,11 @@ def make_handler(agent: Agent):
                 # Gatilho fica sem senha só se o painel também estiver sem senha.
                 if not self._require_auth():
                     return
-                accepted = agent.clipper.trigger("painel" if path == "/api/trigger" else "http")
-                return self._json(202 if accepted else 429, {
-                    "accepted": accepted,
+                result = agent.clipper.trigger("painel" if path == "/api/trigger" else "http")
+                code = {"ok": 202, "cooldown": 429, "closed": 409}[result]
+                return self._json(code, {
+                    "accepted": result == "ok",
+                    "result": result,
                     "ready_in_seconds": agent.cfg.clip.post_seconds + agent.cfg.camera.segment_seconds + 2,
                 })
             if not self._require_auth():
@@ -272,6 +295,16 @@ def make_handler(agent: Agent):
                 except OSError as e:
                     return self._json(500, {"error": f"não consegui salvar: {e}"})
                 return self._json(200, {"ok": True, **result, "config": public_config(agent)})
+
+            if path == "/api/schedule/force":
+                try:
+                    minutes = int(body.get("minutes", 0))
+                except (TypeError, ValueError):
+                    return self._json(400, {"error": "minutos inválidos"})
+                if not 0 <= minutes <= 24 * 60:
+                    return self._json(400, {"error": "use de 0 a 1440 minutos"})
+                agent.force_recording(minutes)
+                return self._json(200, schedule_status(agent))
 
             if path == "/api/camera/test":
                 url = (body.get("rtsp_url") or agent.cfg.camera.rtsp_url or "").strip()

@@ -29,6 +29,19 @@ host = "0.0.0.0"
 port = 8080
 password = ""
 
+[schedule]
+# Grava só no horário de funcionamento. Cada dia: "HH:MM-HH:MM" ou "" (fechado).
+# Fim antes do início passa da meia-noite: "18:00-02:00".
+enabled = true
+timezone = "America/Sao_Paulo"
+mon = "06:00-23:00"
+tue = "06:00-23:00"
+wed = "06:00-23:00"
+thu = "06:00-23:00"
+fri = "06:00-23:00"
+sat = "06:00-23:00"
+sun = "06:00-23:00"
+
 [upload]
 # "local" guarda os clipes em data_dir/done. Troque para "api" quando o backend existir.
 mode = "local"

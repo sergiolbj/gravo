@@ -45,6 +45,7 @@ def running(tmp_path, fake_camera):
     cfg = Config(buffer_dir=tmp_path / "buffer", data_dir=tmp_path / "data")
     cfg.web.host, cfg.web.port = "127.0.0.1", free_port()
     cfg.button.enabled = False
+    cfg.schedule.enabled = False  # o horário tem testes próprios
     cfg.camera.segment_seconds = 1
     cfg.camera.buffer_seconds = 60
     cfg.clip.pre_seconds, cfg.clip.post_seconds = 4, 1
@@ -125,6 +126,35 @@ def test_full_flow(running):
     assert call(base, "/health")[0] == 200
     cfg_pub = json.loads(call(base, "/api/config", auth="tenis123")[1])
     assert cfg_pub["web"]["password"] == "" and cfg_pub["web"]["has_password"] is True
+
+
+def test_schedule_closed_and_force(running):
+    agent, base, _ = running
+    # Fecha todos os dias: botão recusa com 409 e o painel mostra fora do horário.
+    closed = {d: "" for d in ("mon", "tue", "wed", "thu", "fri", "sat", "sun")}
+    code, body, _ = call(base, "/api/config", {"schedule": {"enabled": True, **closed}})
+    assert code == 200, body
+    code, body, _ = call(base, "/api/trigger", method="POST")
+    assert code == 409 and json.loads(body)["result"] == "closed"
+    st = json.loads(call(base, "/api/status")[1])
+    assert st["schedule"]["active"] is False
+    deadline = time.time() + 15
+    while time.time() < deadline and st["recorder"]["state"] != "fora do horário":
+        time.sleep(0.5)
+        st = json.loads(call(base, "/api/status")[1])
+    assert st["recorder"]["state"] == "fora do horário"
+    assert st["recorder"]["segments"] == 0  # buffer apagado
+
+    # Forçar gravação libera o botão; cancelar volta a fechar.
+    code, body, _ = call(base, "/api/schedule/force", {"minutes": 60})
+    assert code == 200 and json.loads(body)["reason"] == "forçado"
+    assert call(base, "/api/trigger", method="POST")[0] == 202
+    call(base, "/api/schedule/force", {"minutes": 0})
+    assert json.loads(call(base, "/api/status")[1])["schedule"]["active"] is False
+
+    # Horário inválido é recusado.
+    code, body, _ = call(base, "/api/config", {"schedule": {"mon": "25:00-10:00"}})
+    assert code == 400
 
 
 def test_camera_test_reports_failure(running):

@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from gravo_edge.clipper import Clipper
-from gravo_edge.config import CameraConfig, ClipConfig, Config, UploadConfig
+from gravo_edge.config import CameraConfig, ClipConfig, Config, ScheduleConfig, UploadConfig
 from gravo_edge.recorder import Recorder, list_segments
 from gravo_edge.uploader import Uploader
 
@@ -22,6 +22,7 @@ def test_button_press_produces_clip(tmp_path: Path, fake_camera):
         camera=CameraConfig(rtsp_url="fake", segment_seconds=1, buffer_seconds=60),
         clip=ClipConfig(pre_seconds=4, post_seconds=1, cooldown_seconds=10),
         upload=UploadConfig(mode="local"),
+        schedule=ScheduleConfig(enabled=False),
         buffer_dir=tmp_path / "buffer",
         data_dir=tmp_path / "data",
     )
@@ -34,8 +35,8 @@ def test_button_press_produces_clip(tmp_path: Path, fake_camera):
         assert len(list_segments(cfg.buffer_dir)) >= 5
 
         clipper = Clipper(cfg)
-        assert clipper.trigger("teste") is True
-        assert clipper.trigger("teste") is False  # intervalo de espera
+        assert clipper.trigger("teste") == "ok"
+        assert clipper.trigger("teste") == "cooldown"  # intervalo de espera
 
         deadline = time.time() + 20
         done = []

@@ -45,8 +45,9 @@ def select_segments(
 class Clipper:
     """Recebe gatilhos e gera clipes MP4 na fila de upload."""
 
-    def __init__(self, cfg: Config):
+    def __init__(self, cfg: Config, active_fn=lambda: True):
         self.cfg = cfg
+        self.active_fn = active_fn
         self._lock = threading.Lock()
         self._last_trigger = 0.0
         self.events: list[dict] = []  # últimos gatilhos, para o painel
@@ -56,21 +57,28 @@ class Clipper:
         self.events.insert(0, kw)
         del self.events[20:]
 
-    def trigger(self, source: str) -> bool:
-        """Registra um lance. Retorna False se estiver no intervalo de espera."""
+    def trigger(self, source: str) -> str:
+        """Registra um lance.
+
+        Retorna "ok", "cooldown" (intervalo de espera) ou "closed" (fora do horário).
+        """
+        if not self.active_fn():
+            log.info("gatilho (%s) ignorado: fora do horário", source)
+            self._event(source=source, result="ignorado (fora do horário)")
+            return "closed"
         now = time.monotonic()
         with self._lock:
             if now - self._last_trigger < self.cfg.clip.cooldown_seconds:
                 log.info("gatilho (%s) ignorado: intervalo de espera", source)
                 self._event(source=source, result="ignorado (intervalo de espera)")
-                return False
+                return "cooldown"
             self._last_trigger = now
         trigger_at = datetime.now()
         log.info("lance marcado (%s) às %s", source, trigger_at.isoformat(timespec="seconds"))
         threading.Thread(
             target=self._build_clip, args=(trigger_at, source), name="clip", daemon=True
         ).start()
-        return True
+        return "ok"
 
     def _build_clip(self, trigger_at: datetime, source: str) -> None:
         clip = self.cfg.clip

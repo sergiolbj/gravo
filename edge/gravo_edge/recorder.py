@@ -137,8 +137,10 @@ def snapshot_jpeg(cfg: Config, width: int = 640) -> bytes | None:
 class Recorder:
     """Mantém o ffmpeg rodando e apaga segmentos mais velhos que o buffer."""
 
-    def __init__(self, cfg: Config):
+    def __init__(self, cfg: Config, active_fn=lambda: True):
         self.cfg = cfg
+        self.active_fn = active_fn  # horário de funcionamento
+        self._paused = False
         self._stop = threading.Event()
         self._wake = threading.Event()
         self._proc: subprocess.Popen | None = None
@@ -194,6 +196,14 @@ class Recorder:
     def _supervise(self) -> None:
         backoff = 1
         while not self._stop.is_set():
+            if not self.active_fn():
+                if self.state != "fora do horário":
+                    log.info("fora do horário: gravação parada e buffer limpo")
+                self.clear_buffer()
+                self.state = "fora do horário"
+                self._wake.wait(10)
+                self._wake.clear()
+                continue
             if not self.cfg.camera.rtsp_url:
                 self.state = "aguardando configuração da câmera"
                 self._wake.wait(5)
@@ -225,6 +235,10 @@ class Recorder:
             if self._stop.is_set():
                 self.state = "parado"
                 return
+            if self._paused:
+                self._paused = False
+                backoff = 1
+                continue
             if self._restart_requested:
                 log.info("gravação reiniciada com a nova configuração")
                 backoff = 1
@@ -239,8 +253,21 @@ class Recorder:
             self._wake.clear()
             backoff = min(backoff * 2, 30)
 
+    def clear_buffer(self) -> None:
+        if self.cfg.buffer_dir.exists():
+            for _, path in list_segments(self.cfg.buffer_dir):
+                path.unlink(missing_ok=True)
+
     def _janitor(self) -> None:
         while not self._stop.wait(5):
+            # Fechou o horário com o ffmpeg rodando: para a gravação.
+            proc = self._proc
+            if proc and proc.poll() is None and not self.active_fn():
+                self._paused = True
+                self._kill()
+                self._wake.set()
+            elif self.state == "fora do horário" and self.active_fn():
+                self._wake.set()  # abriu: volta a gravar sem esperar
             if not self.cfg.buffer_dir.exists():
                 continue
             keep = self.cfg.camera.buffer_seconds

@@ -10,6 +10,7 @@ from pathlib import Path
 from .clipper import Clipper
 from .config import Config, save_config
 from .recorder import Recorder
+from .schedule import Scheduler
 from .uploader import Uploader
 
 log = logging.getLogger(__name__)
@@ -60,7 +61,7 @@ class ButtonManager:
             self.state = f"erro: {e}"
             log.warning("não consegui ligar o botão no GPIO%d: %s", want, e)
             return
-        self._button.when_pressed = lambda: self.agent.clipper.trigger("botão")
+        self._button.when_pressed = lambda: self.agent.clipper.trigger("botão")  # recusa fora do horário
         self._pin = want
         self.state = f"ativo no GPIO{want}"
         log.info("botão ativo no GPIO%d", want)
@@ -76,8 +77,9 @@ class Agent:
     def __init__(self, cfg: Config, config_path: Path):
         self.cfg = cfg
         self.config_path = config_path
-        self.recorder = Recorder(cfg)
-        self.clipper = Clipper(cfg)
+        self.scheduler = Scheduler(cfg)
+        self.recorder = Recorder(cfg, self.scheduler.active)
+        self.clipper = Clipper(cfg, self.scheduler.active)
         self.uploader = Uploader(cfg)
         self.button = ButtonManager(self)
         self.logs = MemoryLogHandler()
@@ -93,6 +95,23 @@ class Agent:
         self.button.close()
         self.uploader.stop()
         self.recorder.stop()
+
+    def scheduler_zone(self):
+        from .schedule import get_zone
+
+        try:
+            return get_zone(self.cfg.schedule.timezone)
+        except ValueError:
+            return None
+
+    def force_recording(self, minutes: int):
+        until = self.scheduler.force(minutes)
+        if until:
+            log.info("gravação forçada até %s", until.strftime("%H:%M"))
+        else:
+            log.info("gravação forçada cancelada")
+        self.recorder._wake.set()
+        return until
 
     def update_config(self, new: Config) -> dict:
         """Salva e aplica a nova configuração. Retorna o que precisou reiniciar."""
@@ -113,7 +132,9 @@ class Agent:
             old.clip = new.clip
             old.button = new.button
             old.web = new.web
+            old.schedule = new.schedule
             old.upload = new.upload
+            self.recorder._wake.set()  # reavalia o horário na hora
 
             if camera_changed:
                 self.recorder.restart()

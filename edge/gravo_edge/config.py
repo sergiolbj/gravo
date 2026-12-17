@@ -44,6 +44,21 @@ class WebConfig:
 
 
 @dataclass
+class ScheduleConfig:
+    # Grava só no horário de funcionamento. Cada dia: "HH:MM-HH:MM" ou "" (fechado).
+    # Fim menor que o início atravessa a meia-noite ("18:00-02:00").
+    enabled: bool = True
+    timezone: str = "America/Sao_Paulo"
+    mon: str = "06:00-23:00"
+    tue: str = "06:00-23:00"
+    wed: str = "06:00-23:00"
+    thu: str = "06:00-23:00"
+    fri: str = "06:00-23:00"
+    sat: str = "06:00-23:00"
+    sun: str = "06:00-23:00"
+
+
+@dataclass
 class UploadConfig:
     # "local": só move o clipe para done_dir (teste de bancada).
     # "api": pede URL assinada à API e envia o arquivo.
@@ -62,6 +77,7 @@ class Config:
     clip: ClipConfig = field(default_factory=ClipConfig)
     button: ButtonConfig = field(default_factory=ButtonConfig)
     web: WebConfig = field(default_factory=WebConfig)
+    schedule: ScheduleConfig = field(default_factory=ScheduleConfig)
     upload: UploadConfig = field(default_factory=UploadConfig)
     buffer_dir: Path = Path("/mnt/gravo-buffer")
     data_dir: Path = Path("/var/lib/gravo")
@@ -86,6 +102,7 @@ _SECTIONS = {
     "clip": ClipConfig,
     "button": ButtonConfig,
     "web": WebConfig,
+    "schedule": ScheduleConfig,
     "upload": UploadConfig,
 }
 
@@ -148,6 +165,14 @@ def validate(cfg: Config) -> None:
     need(cam.buffer_seconds <= 600, "buffer máximo de 600 s (a RAM do Pi é pequena)")
     need(0 <= cfg.button.gpio_pin <= 27, "pino GPIO deve ficar entre 0 e 27")
     need(1 <= cfg.web.port <= 65535, "porta inválida")
+    from .schedule import DAYS, get_zone, parse_range
+
+    try:
+        get_zone(cfg.schedule.timezone)
+        for day in DAYS:
+            parse_range(getattr(cfg.schedule, day))
+    except ValueError as e:
+        raise ConfigError(str(e)) from None
     need(cfg.upload.mode in ("local", "api"), "modo de envio deve ser local ou api")
     if cfg.upload.mode == "api":
         need(cfg.upload.api_url.startswith(("http://", "https://")), "URL da API deve começar com http(s)://")

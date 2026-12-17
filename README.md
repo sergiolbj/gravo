@@ -57,12 +57,22 @@ Posição da câmera no tênis: centralizada atrás de uma linha de fundo, a 4�
 |---|---|
 | Câmera | Colar a URL RTSP, **testar a conexão** (mostra codec, resolução e fps e avisa se não for H.264 ou se tiver menos de 25 fps) e ver a **imagem atual** da câmera |
 | Lance | Segundos antes e depois do botão, intervalo mínimo entre apertos, e **gravar um lance de teste** |
+| Horário de funcionamento | Início e fim da gravação **por dia da semana**, dias fechados, horários que passam da meia-noite (ex.: 18:00 às 02:00), fuso horário e **gravar agora por 1 h ou 3 h** fora do horário |
 | Quadra e botão | Nome da quadra, ligar/desligar o botão físico, pino GPIO e estado do botão |
 | Envio dos clipes | Guardar no Pi (teste) ou enviar para a nuvem (URL da API e token), fila e erros |
 | Gravação contínua | Estado do ffmpeg, segundos no buffer, idade do último segmento, reconexões e último erro |
 | Acesso ao painel | Senha (usuário `admin`) e porta |
 | Últimos clipes | Assistir e baixar os clipes |
 | Registro | Últimas linhas de log |
+
+### Horário de funcionamento
+
+Por padrão a quadra grava das 06:00 às 23:00 todos os dias, no fuso `America/Sao_Paulo`. Fora do horário:
+- o ffmpeg para e o buffer na RAM é apagado (nada fica gravado);
+- o botão e o “Gravar lance de teste” não geram clipe, e o painel mostra “Fora do horário · abre …”;
+- a fila de envio continua funcionando, para mandar os clipes que ficaram pendentes.
+
+Se houver um jogo fora do horário, use **Gravar agora por 1 h** (ou 3 h). A gravação forçada não fica salva: se o Pi reiniciar, vale o horário normal. Para gravar 24 h, desmarque “Gravar só no horário de funcionamento”.
 
 As mudanças valem na hora ao clicar em **Salvar**: trocar a câmera reinicia só a gravação, e trocar o pino do botão religa o botão. Só a porta do painel exige reiniciar o serviço. Os segredos (token e senha) nunca voltam para o navegador.
 
@@ -96,6 +106,8 @@ O painel grava tudo em `/etc/gravo/config.toml` (modo 600, dono `gravo`). Só ed
 | `clip.cooldown_seconds` | 10 | Ignora apertos repetidos |
 | `upload.mode` | `local` | `local` guarda no Pi; `api` envia para a nuvem |
 | `web.password` | vazio | Senha do painel (usuário `admin`) |
+| `schedule.mon` … `schedule.sun` | `06:00-23:00` | Horário de cada dia; vazio = fechado |
+| `schedule.timezone` | `America/Sao_Paulo` | Fuso do horário |
 
 ## Envio para a nuvem (modo `api`)
 

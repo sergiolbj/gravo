@@ -54,6 +54,11 @@
   .savebar .msg { margin-right: auto; font-size: 14px; }
   .banner { grid-column: 1 / -1; padding: 10px 14px; border-radius: 8px; border: 1px solid var(--warn); color: var(--warn); font-size: 14px; }
   .events { font-size: 13px; margin: 8px 0 0; padding-left: 18px; }
+  .days { display: grid; grid-template-columns: 34px auto minmax(0, 1fr) minmax(0, 1fr); gap: 6px 8px; align-items: center; margin-top: 8px; }
+  .days .d { font-weight: 600; font-size: 14px; }
+  .days input[type=time] { padding: 6px 4px; min-width: 0; font-size: 14px; }
+  .days label { margin: 0; display: flex; align-items: center; color: var(--ink); font-size: 13px; }
+  .days input:disabled { opacity: .4; }
   details summary { cursor: pointer; color: var(--muted); font-size: 13px; margin-top: 10px; }
 </style>
 </head>
@@ -94,6 +99,23 @@
       <span class="result" id="trigger-result"></span>
     </div>
     <ul class="events" id="events"></ul>
+  </section>
+
+  <section>
+    <h2>Horário de funcionamento</h2>
+    <label style="color:var(--ink)"><input type="checkbox" data-k="schedule.enabled" id="sched-enabled">Gravar só no horário de funcionamento</label>
+    <div class="hint">Marque os dias em que a quadra abre e defina início e fim.</div>
+    <div class="days" id="days"></div>
+    <div class="hint">Se o fim for antes do início, a gravação passa da meia-noite (ex.: 18:00 às 02:00). Fora do horário a câmera para, o buffer é apagado e o botão não grava.</div>
+    <div class="actions"><button type="button" id="btn-copy-mon">Copiar segunda para todos</button></div>
+    <label for="tz">Fuso horário</label>
+    <input id="tz" data-k="schedule.timezone" placeholder="America/Sao_Paulo">
+    <dl style="margin-top:12px"><dt>Agora</dt><dd id="st-sched">–</dd></dl>
+    <div class="actions">
+      <button type="button" data-force="60">Gravar agora por 1 h</button>
+      <button type="button" data-force="180">Por 3 h</button>
+      <button type="button" data-force="0" id="btn-force-cancel" hidden>Cancelar gravação forçada</button>
+    </div>
   </section>
 
   <section>
@@ -181,13 +203,39 @@
 
 <script>
 const $ = (id) => document.getElementById(id);
+const DAYS = [["mon","Seg"],["tue","Ter"],["wed","Qua"],["thu","Qui"],["fri","Sex"],["sat","Sáb"],["sun","Dom"]];
+$("days").innerHTML = DAYS.map(([k, n]) => `
+  <span class="d">${n}</span>
+  <label title="Aberto neste dia"><input type="checkbox" id="open-${k}" aria-label="${n} aberto"></label>
+  <input type="time" id="start-${k}" aria-label="${n} início">
+  <input type="time" id="end-${k}" aria-label="${n} fim">`).join("");
+function dayRowState(k) {
+  const open = $("open-" + k).checked, on = $("sched-enabled").checked;
+  $("start-" + k).disabled = $("end-" + k).disabled = !open || !on;
+  $("open-" + k).disabled = !on;
+}
+function fillDays() {
+  DAYS.forEach(([k]) => {
+    const v = config.schedule[k] || "";
+    const [a, b] = v.includes("-") ? v.split("-").map((x) => x.trim().padStart(5, "0")) : ["", ""];
+    $("open-" + k).checked = !!v; $("start-" + k).value = a || "06:00"; $("end-" + k).value = (b === "24:00" ? "23:59" : b) || "23:00";
+    dayRowState(k);
+  });
+}
+function readDays(out) {
+  out.schedule = out.schedule || {};
+  DAYS.forEach(([k]) => {
+    out.schedule[k] = $("open-" + k).checked && $("start-" + k).value && $("end-" + k).value
+      ? `${$("start-" + k).value}-${$("end-" + k).value}` : "";
+  });
+}
 let config = null, dirty = false, snapTimer = null;
 
 async function api(path, opts = {}) {
   const r = await fetch(path, { headers: { "Content-Type": "application/json" }, ...opts });
   const ct = r.headers.get("content-type") || "";
   const body = ct.includes("json") ? await r.json() : null;
-  if (!r.ok && r.status !== 429) throw new Error((body && body.error) || `erro ${r.status}`);
+  if (!r.ok && r.status !== 429 && r.status !== 409) throw new Error((body && body.error) || `erro ${r.status}`);
   return { status: r.status, body };
 }
 
@@ -206,7 +254,7 @@ function fillForm() {
   $("pw-hint").textContent = config.web.has_password ? "Senha definida. Deixe em branco para manter." : "Sem senha.";
   $("pw-clear").checked = false;
   $("hdr-court").textContent = config.court_id;
-  toggleApi(); setDirty(false);
+  fillDays(); toggleApi(); setDirty(false);
 }
 
 function readForm() {
@@ -217,13 +265,27 @@ function readForm() {
     setPath(out, el.dataset.k, v);
   });
   if ($("pw-clear").checked) setPath(out, "web.clear_password", true);
+  readDays(out);
   return out;
 }
 
 function setDirty(v) { dirty = v; $("btn-save").disabled = !v; if (v) $("save-msg").textContent = "Alterações não salvas"; }
 function toggleApi() { $("api-fields").hidden = $("mode").value !== "api"; }
 
-document.querySelectorAll("[data-k], #pw-clear").forEach((el) => el.addEventListener("input", () => { setDirty(true); toggleApi(); }));
+document.querySelectorAll("[data-k], #pw-clear, #days input").forEach((el) => el.addEventListener("input", () => {
+  setDirty(true); toggleApi(); DAYS.forEach(([k]) => dayRowState(k));
+}));
+$("btn-copy-mon").onclick = () => {
+  DAYS.slice(1).forEach(([k]) => {
+    $("open-" + k).checked = $("open-mon").checked; $("start-" + k).value = $("start-mon").value; $("end-" + k).value = $("end-mon").value; dayRowState(k);
+  });
+  setDirty(true);
+};
+document.querySelectorAll("[data-force]").forEach((b) => b.onclick = async () => {
+  try { await api("/api/schedule/force", { method: "POST", body: JSON.stringify({ minutes: Number(b.dataset.force) }) }); refresh(); }
+  catch (e) { alertMsg(e.message); }
+});
+function alertMsg(m) { $("save-msg").textContent = m; }
 $("btn-reset").onclick = () => { fillForm(); $("save-msg").textContent = ""; };
 
 $("btn-save").onclick = async () => {
@@ -268,6 +330,7 @@ $("btn-trigger").onclick = async () => {
   try {
     const { status, body } = await api("/api/trigger", { method: "POST" });
     if (status === 429) { el.className = "result warn"; el.textContent = "Aguarde o intervalo mínimo."; return; }
+    if (status === 409) { el.className = "result warn"; el.textContent = "Fora do horário de funcionamento. Use “Gravar agora” para forçar."; return; }
     el.className = "result ok"; el.textContent = `Lance marcado. O clipe fica pronto em ~${body.ready_in_seconds} s.`;
     setTimeout(refresh, (body.ready_in_seconds + 2) * 1000);
   } catch (e) { el.className = "result bad"; el.textContent = e.message; }
@@ -281,12 +344,24 @@ let lastClipIds = "";
 async function refresh() {
   try {
     const { body: s } = await api("/api/status");
-    const r = s.recorder, u = s.uploader;
+    const r = s.recorder, u = s.uploader, sc = s.schedule;
+    const fhm = (iso) => iso ? new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : "";
+    let schedChip = "";
+    if (sc.reason === "forçado") schedChip = chip(`Gravação forçada até ${fhm(sc.forced_until)}`, "warn");
+    else if (!sc.active) schedChip = chip(`Fora do horário${sc.next_change_text ? " · abre " + sc.next_change_text : ""}`, "warn");
+    else if (sc.enabled && sc.next_change_text) schedChip = chip(`Fecha ${sc.next_change_text}`, "ok");
+    const recCls = r.healthy ? "ok" : (r.state.startsWith("aguardando") || r.state === "fora do horário" ? "warn" : "bad");
     $("chips").innerHTML =
-      chip(r.healthy ? "Gravando" : r.state, r.healthy ? "ok" : (r.state.startsWith("aguardando") ? "warn" : "bad")) +
+      chip(r.healthy ? "Gravando" : r.state, recCls) + schedChip +
       chip("Botão: " + s.button, s.button.startsWith("ativo") ? "ok" : "warn") +
       chip(u.mode === "api" ? `Nuvem · ${u.pending} na fila` : "Clipes no Pi", u.last_error ? "bad" : "ok");
     $("st-rec").textContent = r.state;
+    $("st-sched").textContent = sc.error ? "erro: " + sc.error
+      : !sc.enabled ? "grava 24 h (horário desligado)"
+      : sc.reason === "forçado" ? `fechado, gravação forçada até ${fhm(sc.forced_until)}`
+      : sc.active ? `aberto${sc.next_change_text ? ", fecha " + sc.next_change_text : ""}`
+      : `fechado${sc.next_change_text ? ", abre " + sc.next_change_text : ""}`;
+    $("btn-force-cancel").hidden = !sc.forced_until;
     $("st-buf").textContent = `${r.buffered_seconds} s em ${r.segments} segmentos`;
     $("st-age").textContent = r.last_segment_age_seconds == null ? "–" : `${r.last_segment_age_seconds} s atrás`;
     $("st-restarts").textContent = r.restarts;
