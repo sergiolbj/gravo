@@ -1,0 +1,36 @@
+# Configuração do agente Gravô? (uma quadra = um Raspberry Pi + uma câmera)
+court_id = "tenis-quadra-1"
+
+buffer_dir = "/mnt/gravo-buffer"   # tmpfs (RAM), criado pelo install.sh
+data_dir = "/var/lib/gravo"        # fila de upload (cartão SD)
+
+[camera]
+# URL RTSP da câmera. Configure a câmera em H.264, 1080p, 25-30 fps, ~4 Mbps.
+rtsp_url = "rtsp://usuario:senha@192.168.1.50:554/stream1"
+segment_seconds = 2
+buffer_seconds = 120
+keep_audio = false
+
+[clip]
+# Tênis: 30 s antes do botão + 5 s depois.
+pre_seconds = 30
+post_seconds = 5
+cooldown_seconds = 10
+
+[button]
+enabled = true
+gpio_pin = 17          # botão entre o GPIO17 (pino 11) e o GND (pino 9)
+bounce_seconds = 0.2
+
+[http_trigger]
+# POST http://IP-DO-PI:8080/trigger marca um lance (teste e gatilho pelo celular).
+enabled = true
+host = "0.0.0.0"
+port = 8080
+
+[upload]
+# "local" guarda os clipes em data_dir/done. Troque para "api" quando o backend existir.
+mode = "local"
+api_url = ""
+device_token = ""
+retry_max_seconds = 300
